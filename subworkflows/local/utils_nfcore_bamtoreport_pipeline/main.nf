@@ -93,26 +93,20 @@ workflow PIPELINE_INITIALISATION {
 
     channel
         .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
-        .map {
-            meta, fastq_1, fastq_2 ->
-                if (!fastq_2) {
-                    return [ meta.id, meta + [ single_end:true ], [ fastq_1 ] ]
-                } else {
-                    return [ meta.id, meta + [ single_end:false ], [ fastq_1, fastq_2 ] ]
-                }
+        .flatMap { meta, id, tumor_bam, blood_bam ->
+            [
+                [ meta + [ patient_id: id.toString(), type: 'tumor' ], tumor_bam ],
+                [ meta + [ patient_id: id.toString(), type: 'blood' ], blood_bam ]
+            ]
         }
-        .groupTuple()
-        .map { samplesheet ->
-            validateInputSamplesheet(samplesheet)
-        }
-        .map {
-            meta, fastqs ->
-                return [ meta, fastqs.flatten() ]
-        }
-        .set { ch_samplesheet }
-
+        .set { ch_bams }
+    ch_fasta = channel.value([
+        [ id: file(params.fasta).name.tokenize('.')[0] ],
+        file(params.fasta, checkIfExists: true)
+    ])
     emit:
-    samplesheet = ch_samplesheet
+    bams = ch_bams
+    fasta = ch_fasta
     versions    = ch_versions
 }
 

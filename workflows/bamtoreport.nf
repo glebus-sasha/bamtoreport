@@ -3,12 +3,19 @@
     IMPORT MODULES / SUBWORKFLOWS / FUNCTIONS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
-include { FASTQC                 } from '../modules/nf-core/fastqc/main'
-include { MULTIQC                } from '../modules/nf-core/multiqc/main'
-include { paramsSummaryMap       } from 'plugin/nf-schema'
-include { paramsSummaryMultiqc   } from '../subworkflows/nf-core/utils_nfcore_pipeline'
-include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
-include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_bamtoreport_pipeline'
+include { SAMTOOLS_SORMADUP         } from '../modules/nf-core/samtools/sormadup'
+include { SAMTOOLS_SORT             } from '../modules/nf-core/samtools/sort'
+include { SAMTOOLS_FIXMATE          } from '../modules/nf-core/samtools/fixmate'    
+include { SAMTOOLS_MARKDUP          } from '../modules/nf-core/samtools/markdup'
+include { SAMTOOLS_INDEX            } from '../modules/nf-core/samtools/index'
+include { SAMTOOLS_FLAGSTAT         } from '../modules/nf-core/samtools/flagstat'
+include { SAMTOOLS_STATS            } from '../modules/nf-core/samtools/stats'  
+include { DEEPSOMATIC               } from '../modules/nf-core/deepsomatic'
+include { MULTIQC                   } from '../modules/nf-core/multiqc'
+include { paramsSummaryMap          } from 'plugin/nf-schema'
+include { paramsSummaryMultiqc      } from '../subworkflows/nf-core/utils_nfcore_pipeline'
+include { softwareVersionsToYAML    } from '../subworkflows/nf-core/utils_nfcore_pipeline'
+include { methodsDescriptionText    } from '../subworkflows/local/utils_nfcore_bamtoreport_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -19,7 +26,8 @@ include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_bamt
 workflow BAMTOREPORT {
 
     take:
-    ch_samplesheet // channel: samplesheet read in from --input
+    bams
+    fasta
     multiqc_config
     multiqc_logo
     multiqc_methods_description
@@ -29,12 +37,58 @@ workflow BAMTOREPORT {
 
     def ch_versions = channel.empty()
     def ch_multiqc_files = channel.empty()
+    
+    SAMTOOLS_SORMADUP(
+        bams,
+        [[],[],[]]
+    )
+    ch_markdup_bams = SAMTOOLS_SORMADUP.out.bam
+    ch_index          = SAMTOOLS_SORMADUP.out.csi
     //
-    // MODULE: Run FastQC
+    // MODULE: QC statistics
     //
-    FASTQC(ch_samplesheet)
-    ch_multiqc_files = ch_multiqc_files.mix(FASTQC.out.zip.map{ _meta, file -> file })
+    ch_bam_index = ch_markdup_bams
+        .join(ch_index)
 
+    SAMTOOLS_FLAGSTAT(
+        ch_bam_index
+        )
+    ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_FLAGSTAT.out.flagstat.map { _meta, file -> file })
+    SAMTOOLS_STATS(
+        ch_bam_index,
+        [[],[],[]]
+    )
+    ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_STATS.out.stats.map { _meta, file -> file })
+    //
+    // MODULE: DeepSomatic
+    //
+    // Собрать tumor и normal в один кортеж по meta.id
+    /* ch_deepsomatic_input = ch_bam_index
+        .map { meta, bam, bai ->
+            [ meta.id, meta, bam, bai ]
+        }
+        .groupTuple(by: [0])
+        .map { id, metas, bams, bais ->
+            def tumorIdx = metas.findIndexOf { it.type == 'tumor' }
+            def bloodIdx = metas.findIndexOf { it.type == 'blood' }
+            def tumorMeta = metas[tumorIdx]
+            def bloodMeta = metas[bloodIdx]
+            def combinedMeta = tumorMeta + [ patient_id: tumorMeta.patient_id, type: 'tumor_normal_pair' ]
+            [
+                combinedMeta,
+                bams[bloodIdx],    // input_normal
+                bais[bloodIdx],    // index_normal
+                bams[tumorIdx],    // input_tumor
+                bais[tumorIdx],    // index_tumor
+                []                 // intervals: весь геном
+            ]
+        } */
+
+/*     DEEPSOMATIC(
+        ch_deepsomatic_input,
+        ch_fasta.map { meta -> [ meta, [], [] ] }.combine(ch_fai).map { meta, fai -> [ meta, fai ] },
+        ch_fai.map { meta -> [ meta, [], [] ] }.combine(ch_gzi).map { meta, gzi -> [ meta, gzi ] },
+    ) */
     //
     // Collate and save software versions
     //

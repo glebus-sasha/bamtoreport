@@ -41,7 +41,8 @@ params.fasta = getGenomeAttribute('fasta')
 workflow GLEBUSSASHA_BAMTOREPORT {
 
     take:
-    samplesheet // channel: samplesheet read in from --input
+    bams
+    fasta
 
     main:
 
@@ -49,7 +50,8 @@ workflow GLEBUSSASHA_BAMTOREPORT {
     // WORKFLOW: Run pipeline
     //
     BAMTOREPORT (
-        samplesheet,
+        bams,
+        fasta,
         params.multiqc_config,
         params.multiqc_logo,
         params.multiqc_methods_description,
@@ -86,7 +88,8 @@ workflow {
     // WORKFLOW: Run main workflow
     //
     GLEBUSSASHA_BAMTOREPORT (
-        PIPELINE_INITIALISATION.out.samplesheet
+        PIPELINE_INITIALISATION.out.bams,
+        PIPELINE_INITIALISATION.out.fasta,
     )
     //
     // SUBWORKFLOW: Run completion tasks
